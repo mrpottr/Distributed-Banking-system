@@ -1,0 +1,106 @@
+syntax = "proto3";
+
+package banking;
+
+/*
+ * gRPC service definition for Distributed Banking System
+ * BC Client  -> BAS Server
+ */
+
+service BankingService {
+  rpc Login(LoginRequest) returns (LoginResponse);
+  rpc GetBalance(BalanceRequest) returns (BalanceResponse);
+  rpc SubmitTransfer(TransferRequest) returns (TransferResponse);
+  rpc GetTransferStatus(TransferStatusRequest) returns (TransferStatusResponse);
+  rpc CreateAccount(CreateAccountRequest) returns (CreateAccountResponse);
+  rpc Deposit(DepositRequest) returns (TransactionResponse);
+  rpc Withdraw(WithdrawRequest) returns (TransactionResponse);
+  rpc Transfer(TransferRequestInternal) returns (TransactionResponse);
+}
+
+/* ---------- AUTH ---------- */
+
+message LoginRequest {
+  string username = 1;
+  string password = 2;
+}
+
+message LoginResponse {
+  bool success = 1;
+  string token = 2;
+  string message = 3;
+}
+
+/* ---------- BALANCE ---------- */
+
+message BalanceRequest {
+  string token = 1;
+}
+
+message BalanceResponse {
+  double balance = 1;
+}
+
+/* ---------- TRANSFER ---------- */
+
+message TransferRequest {
+  string token = 1;
+  string recipient_account = 2;
+  double amount = 3;
+  string reference = 4;
+}
+
+message TransferResponse {
+  string transfer_id = 1;
+  string status = 2; // PENDING / COMPLETED / FAILED
+}
+
+/* ---------- TRANSFER STATUS ---------- */
+
+message TransferStatusRequest {
+  string transfer_id = 1;
+}
+
+message TransferStatusResponse {
+  string status = 1;
+}
+
+/* ---------- ACCOUNT CREATION ---------- */
+
+message CreateAccountRequest {
+  string username = 1;
+  double initial_balance = 2;
+  string password = 3;
+}
+
+message CreateAccountResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+/* ---------- DEPOSIT/WITHDRAW ---------- */
+
+message DepositRequest {
+  string token = 1;
+  double amount = 2;
+}
+
+message WithdrawRequest {
+  string token = 1;
+  double amount = 2;
+}
+
+message TransactionResponse {
+  bool success = 1;
+  double balance = 2;
+  string transfer_id = 3;
+  double fee = 4;
+}
+
+/* ---------- INTERNAL TRANSFER ---------- */
+
+message TransferRequestInternal {
+  string token = 1;
+  string receiver = 2;
+  double amount = 3;
+}

@@ -1,0 +1,77 @@
+syntax = "proto3";
+
+package database;
+
+service DatabaseService {
+  rpc GetAccount (GetAccountRequest) returns (GetAccountResponse);
+  rpc UpdateBalance (UpdateBalanceRequest) returns (UpdateBalanceResponse);
+  rpc CreateAccount (CreateAccountRequest) returns (CreateAccountResponse);
+  rpc CheckAccountExists (CheckAccountExistsRequest) returns (CheckAccountExistsResponse);
+  rpc RecordTransfer (RecordTransferRequest) returns (RecordTransferResponse);
+  rpc GetTransferStatus (GetTransferStatusRequest) returns (GetTransferStatusResponse);
+}
+
+message GetAccountRequest {
+  string username = 1;
+}
+
+message GetAccountResponse {
+  string username = 1;
+  string password = 2;
+  double balance = 3;
+  bool found = 4;
+}
+
+message UpdateBalanceRequest {
+  string username = 1;
+  double new_balance = 2;
+}
+
+message UpdateBalanceResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message CreateAccountRequest {
+  string username = 1;
+  string password = 2;
+  double balance = 3;
+}
+
+message CreateAccountResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message CheckAccountExistsRequest {
+  string username = 1;
+}
+
+message CheckAccountExistsResponse {
+  bool exists = 1;
+}
+
+message RecordTransferRequest {
+  string transfer_id = 1;
+  string sender = 2;
+  string receiver = 3;
+  double amount = 4;
+  string status = 5;  // PENDING, COMPLETED, FAILED
+  string timestamp = 6;
+}
+
+message RecordTransferResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message GetTransferStatusRequest {
+  string transfer_id = 1;
+}
+
+message GetTransferStatusResponse {
+  string status = 1;
+  bool found = 2;
+}
+
+

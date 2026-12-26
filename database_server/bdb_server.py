@@ -4,6 +4,10 @@ import sqlite3
 import threading
 import sys
 import os
+import base64
+import hashlib
+import math
+import secrets
 
 #imports necessary libraries as above to create the bdb server.
 
@@ -12,6 +16,22 @@ if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
 from proto import database_pb2, database_pb2_grpc
+
+
+PASSWORD_SCHEME = "scrypt"
+SCRYPT_N = 2 ** 14
+SCRYPT_R = 8
+SCRYPT_P = 1
+
+
+def hash_password(password):
+    """Return a salted scrypt password record suitable for database storage."""
+    salt = secrets.token_bytes(16)
+    derived_key = hashlib.scrypt(
+        password.encode("utf-8"), salt=salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P
+    )
+    encode = lambda value: base64.urlsafe_b64encode(value).decode("ascii")
+    return f"{PASSWORD_SCHEME}${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${encode(salt)}${encode(derived_key)}"
 
 class DatabaseService(database_pb2_grpc.DatabaseServiceServicer):
     """
@@ -45,13 +65,22 @@ class DatabaseService(database_pb2_grpc.DatabaseServiceServicer):
                 print("Added password column to accounts table")
             except sqlite3.OperationalError:
                 pass 
+
+        # Upgrade legacy plaintext records before they can be used for login.
+        self.cursor.execute("SELECT username, password FROM accounts")
+        for username, password in self.cursor.fetchall():
+            if password and not str(password).startswith(f"{PASSWORD_SCHEME}$"):
+                self.cursor.execute(
+                    "UPDATE accounts SET password = ? WHERE username = ?",
+                    (hash_password(str(password)), username)
+                )
         self.db.commit()
 
         self.cursor.execute("SELECT COUNT(*) FROM accounts")
         if self.cursor.fetchone()[0] == 0:
             sample_users = [
-                ('alice', 'password1', 5000.0),
-                ('bob', 'password2', 3000.0)
+                ('alice', hash_password('password1'), 5000.0),
+                ('bob', hash_password('password2'), 3000.0)
             ]
             self.cursor.executemany('INSERT INTO accounts (username, password, balance) VALUES (?, ?, ?)', sample_users)
             self.db.commit()
@@ -102,10 +131,16 @@ class DatabaseService(database_pb2_grpc.DatabaseServiceServicer):
     def CreateAccount(self, request, context):
 #This function handles the permanent storage of a new user's information. It saves their chosen username, password, and starting balance into our database records.
 
+        if not math.isfinite(request.balance) or request.balance < 0:
+            return database_pb2.CreateAccountResponse(
+                success=False,
+                message="Initial balance must be a finite amount of zero or more."
+            )
+
         try:
             with self.lock:
                 self.cursor.execute("INSERT INTO accounts (username, password, balance) VALUES (?, ?, ?)", 
-                                  (request.username, request.password, request.balance))
+                                  (request.username, hash_password(request.password), request.balance))
                 self.db.commit()
             return database_pb2.CreateAccountResponse(
                 success=True,

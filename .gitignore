@@ -1,0 +1,4 @@
+bc_client/node_modules/
+bc_client/dist/
+__pycache__/
+*.py[cod]

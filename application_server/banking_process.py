@@ -6,6 +6,10 @@ import sys
 import os
 import secrets
 import time
+import base64
+import hashlib
+import hmac
+import math
 #imports necessary libraries and modules to run the progrogram including libraries to enable session timeout tokens
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if project_root not in sys.path:
@@ -13,6 +17,28 @@ if project_root not in sys.path:
 
 from proto import banking_pb2, banking_pb2_grpc, database_pb2, database_pb2_grpc
 from application_server.fee_calculator import calculate_fee
+
+
+PASSWORD_SCHEME = "scrypt"
+
+
+def verify_password(password, stored_password):
+    """Verify a password against the salted scrypt record held by the database."""
+    try:
+        scheme, n, r, p, salt, expected = stored_password.split("$")
+        if scheme != PASSWORD_SCHEME:
+            return False
+        decode = lambda value: base64.urlsafe_b64decode(value.encode("ascii"))
+        actual = hashlib.scrypt(
+            password.encode("utf-8"), salt=decode(salt), n=int(n), r=int(r), p=int(p)
+        )
+        return hmac.compare_digest(actual, decode(expected))
+    except (AttributeError, ValueError, TypeError):
+        return False
+
+
+def is_valid_amount(amount):
+    return math.isfinite(amount) and amount > 0
 
 class BankingService(banking_pb2_grpc.BankingServiceServicer):
     """
@@ -42,19 +68,12 @@ class BankingService(banking_pb2_grpc.BankingServiceServicer):
             if response.found:
                 db_password = response.password
                 
-                if db_password:
-                    if db_password == request.password:
-                        token = secrets.token_urlsafe(32) #generate a unique token for the user 
-                        expiry = time.time() + self.SESSION_TIMEOUT  #set timer for session tokens
-                        self.tokens[token] = (request.username, expiry)
-                        return banking_pb2.LoginResponse(token=token, success=True, message="Login successful")
-                    else:
-                        return banking_pb2.LoginResponse(token="", success=False, message="Invalid password")
-                else:
+                if db_password and verify_password(request.password, db_password):
                     token = secrets.token_urlsafe(32)
                     expiry = time.time() + self.SESSION_TIMEOUT
                     self.tokens[token] = (request.username, expiry)
                     return banking_pb2.LoginResponse(token=token, success=True, message="Login successful")
+                return banking_pb2.LoginResponse(token="", success=False, message="Invalid username or password")
             
             return banking_pb2.LoginResponse(token="", success=False, message="Invalid username or password")
             
@@ -87,6 +106,8 @@ class BankingService(banking_pb2_grpc.BankingServiceServicer):
                 acc_resp = self.db_stub.GetAccount(database_pb2.GetAccountRequest(username=username))
                 if not acc_resp.found:
                     return banking_pb2.TransactionResponse(success=False, balance=0)
+                if not is_valid_amount(request.amount):
+                    return banking_pb2.TransactionResponse(success=False, balance=acc_resp.balance)
                 
                 fee = calculate_fee(request.amount) #calculates transfer fee
                 net_amount = request.amount - fee
@@ -116,6 +137,8 @@ class BankingService(banking_pb2_grpc.BankingServiceServicer):
                 acc_resp = self.db_stub.GetAccount(database_pb2.GetAccountRequest(username=username))
                 if not acc_resp.found:
                     return banking_pb2.TransactionResponse(success=False, balance=0)
+                if not is_valid_amount(request.amount):
+                    return banking_pb2.TransactionResponse(success=False, balance=acc_resp.balance)
                 
                 fee = calculate_fee(request.amount) #calculate withdrawal fee
                 total_deduction = request.amount + fee
@@ -154,6 +177,8 @@ class BankingService(banking_pb2_grpc.BankingServiceServicer):
         """
         sender = self.validate_token(request.token)
         if not sender:
+            return banking_pb2.TransactionResponse(success=False, balance=0)
+        if not is_valid_amount(request.amount):
             return banking_pb2.TransactionResponse(success=False, balance=0)
         
         fee = calculate_fee(request.amount) #calculate transfer fee
@@ -214,8 +239,10 @@ class BankingService(banking_pb2_grpc.BankingServiceServicer):
             initial_balance = getattr(request, 'initial_balance', 0.0)
             password = getattr(request, 'password', "").strip()
 
-            if not password:
-                return banking_pb2.CreateAccountResponse(success=False, message="Password cannot be empty.")
+            if len(password) < 12:
+                return banking_pb2.CreateAccountResponse(success=False, message="Password must be at least 12 characters long.")
+            if not math.isfinite(initial_balance) or initial_balance < 0:
+                return banking_pb2.CreateAccountResponse(success=False, message="Initial balance must be a finite amount of zero or more.")
 
             create_resp = self.db_stub.CreateAccount(database_pb2.CreateAccountRequest( #create account
                 username=request.username,
@@ -238,6 +265,8 @@ class BankingService(banking_pb2_grpc.BankingServiceServicer):
         """
         sender = self.validate_token(request.token)
         if not sender: #check if sender is logged in
+            return banking_pb2.TransferResponse(transfer_id="", status="FAILED")
+        if not is_valid_amount(request.amount):
             return banking_pb2.TransferResponse(transfer_id="", status="FAILED")
         
         fee = calculate_fee(request.amount)
